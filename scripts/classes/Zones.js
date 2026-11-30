@@ -109,11 +109,12 @@ const Zones = (function () {
 		return out;
 	}
 
-	function _midiBehavior(item, zone, rules, activity) {
+	function _midiBehavior(item, zone, rules) {
 		if (!CONFIG.RegionBehavior?.dataModels?.[MIDI_BEHAVIOR]) return null;
 
 		const resolved = [];
 		for (const rule of rules) {
+			const activity = item.system?.activities?.get?.(Activities.zoneRuleActivityId(rule)) ?? null;
 			for (const trigger of rule.triggers) {
 				if (rule.payload === "effects") {
 					const action = trigger === "exit" ? "removeEffect" : "applyEffect";
@@ -148,9 +149,10 @@ const Zones = (function () {
 	}
 
 	/* ERB rolls against the victim's roll data, so the scaler's numbers have to be settled here. */
-	function _erbBehavior(item, rules, activity) {
+	function _erbBehavior(item, rules) {
 		if (!CONFIG.RegionBehavior?.dataModels?.[ERB_BEHAVIOR]) return null;
 
+		const activity = item.system?.activities?.get?.(Activities.GMM_DAMAGING_ACTIVITY_ID);
 		const parts = activity?.damage?.parts ?? [];
 		if (!parts.length) return null;
 		const damage = parts.map(p => Activities.damagePartToBlueprint(p).formula).filter(f => f).join(" + ");
@@ -192,13 +194,12 @@ const Zones = (function () {
 			.filter(t => GMM_ZONE_TERRAIN[t.category] === "document")
 			.map(t => t.category);
 		const rules = Activities.zoneRules(item.flags.gmm.blueprint);
-		const activity = item.system?.activities?.get?.(Activities.GMM_ZONE_ACTIVITY_ID) ?? null;
 
 		const data = _terrainBehaviors(item, zone, await _terrainEffectUuids(documents));
 		// midi is the better provider of the two, so ERB only answers where midi is absent.
 		const carried = _active(MIDI_ID)
-			? _midiBehavior(item, zone, rules, activity)
-			: (_active(ERB_ID) ? _erbBehavior(item, rules, activity) : null);
+			? _midiBehavior(item, zone, rules)
+			: (_active(ERB_ID) ? _erbBehavior(item, rules) : null);
 		if (carried) data.push(carried);
 
 		if (!data.length) return;

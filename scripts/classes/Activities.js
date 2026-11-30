@@ -29,12 +29,17 @@ const Activities = (function () {
         ? dnd5e.utils.staticID("gmmzone")
         : "gmmzone000000000";
 
+    /* Deals the book's Damaging amount, the scaler's combat level, apart from the Feature's own damage. */
+    const GMM_DAMAGING_ACTIVITY_ID = (typeof dnd5e !== "undefined" && dnd5e?.utils?.staticID)
+        ? dnd5e.utils.staticID("gmmdamaging")
+        : "gmmdamaging00000";
+
     /* Carries a multiattack's attack, because one use of an attack activity rolls once. */
     const GMM_ATTACKS_ACTIVITY_ID = (typeof dnd5e !== "undefined" && dnd5e?.utils?.staticID)
         ? dnd5e.utils.staticID("gmmattacks")
         : "gmmattacks000000";
 
-    const GMM_ACTIVITY_IDS = new Set([GMM_ACTIVITY_ID, GMM_DEFERRED_ACTIVITY_ID, GMM_ZONE_ACTIVITY_ID, GMM_ATTACKS_ACTIVITY_ID]);
+    const GMM_ACTIVITY_IDS = new Set([GMM_ACTIVITY_ID, GMM_DEFERRED_ACTIVITY_ID, GMM_ZONE_ACTIVITY_ID, GMM_DAMAGING_ACTIVITY_ID, GMM_ATTACKS_ACTIVITY_ID]);
 
     /* Fixed, so a re-save finds the forged clock again rather than adding a second one. */
     const GMM_DOOM_CLOCK_EFFECT_ID = (typeof dnd5e !== "undefined" && dnd5e?.utils?.staticID)
@@ -219,8 +224,24 @@ const Activities = (function () {
     }
 
     /* An Effects payload points midi straight at the item's own effect, so it needs no activity. */
+    function zoneRuleActivityId(rule) {
+        if (rule?.payload === "attack") return GMM_ZONE_ACTIVITY_ID;
+        return rule?.payload === "damage" ? GMM_DAMAGING_ACTIVITY_ID : null;
+    }
+
+    /* Only an Attack part fires the Feature's own payload again. */
     function hasZoneActivity(blueprint) {
-        return zoneRules(blueprint).some(r => r.payload === "damage" || r.payload === "attack");
+        return zoneRules(blueprint).some(r => zoneRuleActivityId(r) === GMM_ZONE_ACTIVITY_ID);
+    }
+
+    function hasDamagingActivity(blueprint) {
+        return zoneRules(blueprint).some(r => zoneRuleActivityId(r) === GMM_DAMAGING_ACTIVITY_ID);
+    }
+
+    /* Typed like the Feature's own damage, so a burning area still burns. */
+    function damagingRows(blueprint) {
+        const typed = readDamageRows(blueprint).find(row => row.formula && CONFIG?.DND5E?.damageTypes?.[row.type]);
+        return [{ formula: "[level]", type: typed?.type ?? "" }];
     }
 
     const ATTACK_TYPES = {
@@ -515,7 +536,7 @@ const Activities = (function () {
         const delayed = isDelayedDeferral(blueprint);
         const dooming = isDoomingDeferral(blueprint);
         const multiattack = isMultiattack(blueprint);
-        // A Zone's payload belongs to whoever triggers it, so placing the area must not also roll it.
+        // An Attack part gives the payload to whoever triggers it, so placing the area must not also roll it.
         const type = (delayed || multiattack || hasZoneActivity(blueprint)) ? "utility"
             : dooming ? gateTypeFor(blueprintAttack.type)
                 : activityTypeFor(blueprintAttack.type);
@@ -653,18 +674,12 @@ const Activities = (function () {
     }
 
     /* Not the primary, whose area a region behavior triggering it would place a second time. */
-    function buildZoneActivityData(blueprint) {
-        if (!hasZoneActivity(blueprint)) return null;
-        const blueprintData = blueprint?.data ?? blueprint ?? {};
-        const type = zoneRules(blueprint).some(r => r.payload === "attack")
-            ? activityTypeFor(blueprintData.attack?.type)
-            : deliveryTypeFor(blueprintData);
-
-        const data = {
-            _id: GMM_ZONE_ACTIVITY_ID,
+    function _zoneActivitySkeleton(_id, type, blueprintData, sort) {
+        return {
+            _id,
             type,
             name: blueprintData.description?.name || "",
-            sort: 2,
+            sort,
             // Placing the area already charged all of these.
             activation: { type: "", value: null, condition: "", override: false },
             consumption: { targets: [], scaling: { allowed: false, max: "" }, spellSlot: false },
@@ -674,8 +689,22 @@ const Activities = (function () {
             target: _buildTarget(blueprintData, { template: false }),
             uses: { ...GMM_EMPTY_ACTIVITY_USES }
         };
+    }
 
+    function buildZoneActivityData(blueprint) {
+        if (!hasZoneActivity(blueprint)) return null;
+        const blueprintData = blueprint?.data ?? blueprint ?? {};
+        const type = activityTypeFor(blueprintData.attack?.type);
+        const data = _zoneActivitySkeleton(GMM_ZONE_ACTIVITY_ID, type, blueprintData, 2);
         _applyPayloadFields(data, blueprintData, type);
+        return data;
+    }
+
+    function buildDamagingActivityData(blueprint) {
+        if (!hasDamagingActivity(blueprint)) return null;
+        const blueprintData = blueprint?.data ?? blueprint ?? {};
+        const data = _zoneActivitySkeleton(GMM_DAMAGING_ACTIVITY_ID, "damage", blueprintData, 4);
+        data.damage = { parts: damagingRows(blueprintData).map(damagePartFromBlueprint) };
         return data;
     }
 
@@ -1136,17 +1165,23 @@ const Activities = (function () {
         const zone = zoneData ? _mergeForeignFields(item, GMM_ZONE_ACTIVITY_ID, zoneData) : null;
         if (zone) _forceAutomationOnly(zone);
 
+        const damagingData = buildDamagingActivityData(blueprint);
+        const damaging = damagingData ? _mergeForeignFields(item, GMM_DAMAGING_ACTIVITY_ID, damagingData) : null;
+        if (damaging) _forceAutomationOnly(damaging);
+
         const attacksData = buildAttacksActivityData(blueprint);
         const attacks = attacksData ? _mergeForeignFields(item, GMM_ATTACKS_ACTIVITY_ID, attacksData) : null;
         if (attacks) _forceAutomationOnly(attacks);
 
-        const authored = _setEffectMembership(item, blueprint, { primary, deferred, zone, attacks, duration: !!duration });
+        const authored = _setEffectMembership(item, blueprint, { primary, deferred, zone, damaging, attacks, duration: !!duration });
 
         _wrapActivity(update, GMM_ACTIVITY_ID, primary);
         if (deferred) _wrapActivity(update, GMM_DEFERRED_ACTIVITY_ID, deferred);
         else Object.assign(update, _buildActivityDeletion(item, GMM_DEFERRED_ACTIVITY_ID));
         if (zone) _wrapActivity(update, GMM_ZONE_ACTIVITY_ID, zone);
         else Object.assign(update, _buildActivityDeletion(item, GMM_ZONE_ACTIVITY_ID));
+        if (damaging) _wrapActivity(update, GMM_DAMAGING_ACTIVITY_ID, damaging);
+        else Object.assign(update, _buildActivityDeletion(item, GMM_DAMAGING_ACTIVITY_ID));
         if (attacks) _wrapActivity(update, GMM_ATTACKS_ACTIVITY_ID, attacks);
         else Object.assign(update, _buildActivityDeletion(item, GMM_ATTACKS_ACTIVITY_ID));
 
@@ -1176,13 +1211,13 @@ const Activities = (function () {
 
     /* Placed, not carried: membership rides the host so nothing applies a turn before its payload, and
      * moving the host cannot strand an entry behind. The only writer of either `effects` array. */
-    function _setEffectMembership(item, blueprint, { primary, deferred, zone, attacks, duration }) {
+    function _setEffectMembership(item, blueprint, { primary, deferred, zone, damaging, attacks, duration }) {
         const hostId = payloadActivityId(blueprint);
         const gateId = isDoomingDeferral(blueprint) ? gateActivityId(blueprint) : null;
         const authored = _authoredEffectEntries(item);
 
-        // The zone activity is listed so it is emptied: its Effects payload rides the region behavior.
-        for (const [activityId, data] of [[GMM_ACTIVITY_ID, primary], [GMM_DEFERRED_ACTIVITY_ID, deferred], [GMM_ZONE_ACTIVITY_ID, zone], [GMM_ATTACKS_ACTIVITY_ID, attacks]]) {
+        // The zone activities are listed so they are emptied: an Effects payload rides the region behavior.
+        for (const [activityId, data] of [[GMM_ACTIVITY_ID, primary], [GMM_DEFERRED_ACTIVITY_ID, deferred], [GMM_ZONE_ACTIVITY_ID, zone], [GMM_DAMAGING_ACTIVITY_ID, damaging], [GMM_ATTACKS_ACTIVITY_ID, attacks]]) {
             if (!data) continue;
             const entries = [];
             if (activityId === gateId) entries.push({ _id: GMM_DOOM_CLOCK_EFFECT_ID });
@@ -1326,9 +1361,7 @@ const Activities = (function () {
         }
 
         if (activity.damage?.parts?.length) {
-            const blueprintDamage = _normalizeBlueprintDamage(
-                foundry.utils.getProperty(item.flags ?? {}, "gmm.blueprint.data.attack.hit.damage")
-            );
+            const blueprintDamage = _sourceDamageRows(item, activityId);
             for (let i = 0; i < activity.damage.parts.length; i++) {
                 const part = activity.damage.parts[i];
                 if (!part.custom?.enabled) continue;
@@ -1348,6 +1381,11 @@ const Activities = (function () {
                 activity.healing.custom.formula = Shortcoder.replaceShortcodes(rawFormula, monsterData, true, item);
             }
         }
+    }
+
+    function _sourceDamageRows(item, activityId) {
+        const blueprint = item?.flags?.gmm?.blueprint;
+        return activityId === GMM_DAMAGING_ACTIVITY_ID ? damagingRows(blueprint) : readDamageRows(blueprint);
     }
 
     /* Rewriting dc.value discards the effect-set bonus dnd5e had folded in. */
@@ -1498,10 +1536,7 @@ const Activities = (function () {
         if (!rollConfig?.rolls?.length || !monsterData) return;
         const activity = rollConfig.subject;
         const item = activity?.item;
-        const blueprintDamage = item
-            ? _normalizeBlueprintDamage(
-                foundry.utils.getProperty(item.flags ?? {}, "gmm.blueprint.data.attack.hit.damage"))
-            : [];
+        const blueprintDamage = item ? _sourceDamageRows(item, activity.id) : [];
 
         for (let ri = 0; ri < rollConfig.rolls.length; ri++) {
             const roll = rollConfig.rolls[ri];
@@ -1670,6 +1705,7 @@ const Activities = (function () {
         const wantsDeferred = isAutomatedDeferral(blueprint);
         if (wantsDeferred !== !!activities.has(GMM_DEFERRED_ACTIVITY_ID)) return true;
         if (hasZoneActivity(blueprint) !== !!activities.has(GMM_ZONE_ACTIVITY_ID)) return true;
+        if (hasDamagingActivity(blueprint) !== !!activities.has(GMM_DAMAGING_ACTIVITY_ID)) return true;
         if (isMultiattack(blueprint) !== !!activities.has(GMM_ATTACKS_ACTIVITY_ID)) return true;
         const primary = activities.get(GMM_ACTIVITY_ID);
         if (primary?.type !== _wantedPrimaryType(blueprint)) return true;
@@ -1678,10 +1714,12 @@ const Activities = (function () {
         if (_durationEffectStale(item, blueprint)) return true;
         if (_onSaveStale(activities, blueprint)) return true;
         if (activities.get(GMM_ZONE_ACTIVITY_ID)?.duration?.concentration) return true;
+        if (activities.get(GMM_DAMAGING_ACTIVITY_ID)?.duration?.concentration) return true;
         if (activities.get(GMM_DEFERRED_ACTIVITY_ID)?.duration?.concentration) return true;
         // Every secondary is forced, so any of them can have lost the flags to a world that had midi off.
         if (_missingMidiFlags(activities.get(GMM_DEFERRED_ACTIVITY_ID))) return true;
         if (_missingMidiFlags(activities.get(GMM_ZONE_ACTIVITY_ID))) return true;
+        if (_missingMidiFlags(activities.get(GMM_DAMAGING_ACTIVITY_ID))) return true;
         if (_missingMidiFlags(activities.get(GMM_ATTACKS_ACTIVITY_ID))) return true;
         if (isDoomingDeferral(blueprint)) {
             if (primary?.damage?.parts?.length) return true;
@@ -1994,6 +2032,7 @@ const Activities = (function () {
         GMM_ACTIVITY_ID,
         GMM_DEFERRED_ACTIVITY_ID,
         GMM_ZONE_ACTIVITY_ID,
+        GMM_DAMAGING_ACTIVITY_ID,
         GMM_ATTACKS_ACTIVITY_ID,
         GMM_DOOM_CLOCK_EFFECT_ID,
         GMM_FORGED_EFFECT_IDS,
@@ -2022,10 +2061,13 @@ const Activities = (function () {
         readZone,
         readZoneLists,
         zoneRules,
+        zoneRuleActivityId,
         hasZoneActivity,
+        hasDamagingActivity,
         buildActivityData,
         buildDeferredActivityData,
         buildZoneActivityData,
+        buildDamagingActivityData,
         buildAttacksActivityData,
         buildDoomClockEffectData,
         buildActivityUpdate,

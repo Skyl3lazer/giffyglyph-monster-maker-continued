@@ -116,7 +116,7 @@ const Pricing = (function() {
 	function _dealDamageLines(blueprint, data, rules, damage) {
 		if (damage.share <= 0) return [];
 		const attackPart = ROLLED.has(data.attack?.type) && rules.some(rule => rule.payload === "attack");
-		// Placing a Zone rolls nothing. Only an Attack part lands its damage as a hit.
+		// With no roll for an Attack part to make again, the re-fired damage prices as Damaging.
 		if (Activities.hasZoneActivity(blueprint) && !attackPart) return [];
 
 		const area = Activities.isAreaTarget(data);
@@ -191,10 +191,10 @@ const Pricing = (function() {
 			const rarity = GMM_TERRAIN_RARITIES[entry.category];
 			if (rarity) terrain.set(entry.category, { label: _localize(`gmm.common.zone_terrain.${entry.category}`), rarity });
 		}
-		const type = data.attack?.type;
-		const automatic = (type !== "heal")
-			&& Activities.readDamageRows(data).some(row => row.formula)
-			&& rules.some(rule => rule.payload === "damage" || (rule.payload === "attack" && type === "other"));
+		const automatic = rules.some(rule => rule.payload === "damage")
+			|| (data.attack?.type === "other"
+				&& Activities.readDamageRows(data).some(row => row.formula)
+				&& rules.some(rule => rule.payload === "attack"));
 		if (automatic && !terrain.has("damaging")) {
 			terrain.set("damaging", { label: _localize("gmm.pricing.zone_damage"), rarity: GMM_TERRAIN_RARITIES.damaging });
 		}
