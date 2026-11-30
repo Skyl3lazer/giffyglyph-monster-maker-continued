@@ -7,6 +7,10 @@
 [![BlueSky](https://img.shields.io/badge/%40Skyl3lazer_on_BlueSky-grey?logo=bluesky&logoColor=%230285FF&labelColor=grey)](https://bsky.app/profile/skyl3lazer.bsky.social)
 [![Discord](https://img.shields.io/badge/contact-me-blue?logo=discord&logoColor=white)](https://discord.com/channels/@skyl3lazer)
 
+## 2.2.0.0
+
+- dnd5e 6.1.2 is now compatible
+
 ## 2.1.1.1
 
 ### Feature Price Estimation
