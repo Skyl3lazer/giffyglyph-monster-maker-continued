@@ -1,4 +1,5 @@
 import Activities from './Activities.js';
+import CompatibilityHelpers from './CompatibilityHelpers.js';
 
 /* One use of an attack activity rolls once. Each attack is therefore its own use. */
 const Multiattack = (function () {
@@ -52,7 +53,7 @@ const Multiattack = (function () {
 		const results = await activity.use({ subsequentActions: false });
 		if (!results) return false;
 		const rolls = await activity.rollAttack({}, {}, {
-			data: { "flags.dnd5e.originatingMessage": results.message?.id }
+			data: CompatibilityHelpers.originMessageData(results.message?.id)
 		});
 		return !!rolls;
 	}

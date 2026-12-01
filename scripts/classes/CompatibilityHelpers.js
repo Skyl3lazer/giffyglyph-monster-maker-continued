@@ -56,9 +56,11 @@ const CompatibilityHelpers = (function () {
 		const current = globalThis.dnd5e?.version ?? game.system?.version ?? "";
 		return String(current).localeCompare(String(version), undefined, { numeric: true, sensitivity: 'base' }) >= 0;
 	}
+	/* dnd5e 6.1 takes the target unit in an options object, which 5.3 and 6.0 read as a unit name. */
 	function weight(w, display) {
 		if (isNaN(parseFloat(w)) && dnd5eAtLeast(3.2)) {
 			let d = display ? display == "imperial" ? "lb" : "kg" : w.units;
+			if (dnd5eAtLeast(6.1)) return dnd5e.utils.convertWeight(w.value, w.units, { to: d, legacy: false }).value;
 			return dnd5e.utils.convertWeight(w.value, w.units, d);
 		}
 		return w;
@@ -194,6 +196,10 @@ const CompatibilityHelpers = (function () {
 	function genericMessageData() {
 		return CONFIG.ChatMessage.dataModels?.generic ? { type: "generic" } : {};
 	}
+	/* dnd5e 6.0 registers a roll against its card only through `system.origin`, where 5.3 reads a flag. */
+	function originMessageData(messageId) {
+		return dnd5eAtLeast(6) ? { system: { origin: messageId } } : { "flags.dnd5e.originatingMessage": messageId };
+	}
 	return {
 		safeWrap: safeWrap,
 		hasProperty: hasProperty,
@@ -226,6 +232,7 @@ const CompatibilityHelpers = (function () {
 		rollMessageOptions: rollMessageOptions,
 		damageMessageData: damageMessageData,
 		genericMessageData: genericMessageData,
+		originMessageData: originMessageData,
 		effectDurationHasUnits: effectDurationHasUnits,
 		effectRoundsDuration: effectRoundsDuration,
 		defaultLengthUnits: defaultLengthUnits
