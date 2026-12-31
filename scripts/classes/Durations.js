@@ -25,8 +25,8 @@ const Durations = (function () {
 
 	const TYPES = {
 		instant: { applies: false },
-		end_of_your_turn: { applies: true, expiry: "sourceEnd", rounds: 1 },
-		end_of_target_turn: { applies: true, expiry: "targetEnd", rounds: 1, cancellable: true },
+		end_of_your_turn: { applies: true, expiry: "sourceEnd" },
+		end_of_target_turn: { applies: true, expiry: "targetEnd", cancellable: true },
 		timed: { applies: true, hasPeriod: true, periodRequired: true, reappliable: true, cancellable: true },
 		ongoing: { applies: true, hasPeriod: true, hasSave: true, saveRequired: true, saveTurn: "start", reappliable: true, cancellable: true },
 		save_ends: { applies: true, hasPeriod: true, hasSave: true, saveRequired: true, saveTurn: "end", reappliable: true, cancellable: true },
@@ -141,13 +141,9 @@ const Durations = (function () {
 		return { value: null, units: "turns", expiry: null };
 	}
 
+	/* A turn expiry takes no span. Core holds an expiry back until its span has also run out. */
 	function _effectDuration(duration, rules) {
 		const out = { ...indefinite(), expiry: rules.expiry ?? null };
-		if (rules.rounds) {
-			out.value = rules.rounds;
-			out.units = "rounds";
-			return out;
-		}
 		const value = Number(duration.value);
 		if (!rules.hasPeriod || !EFFECT_UNITS[duration.units] || !Number.isFinite(value) || value <= 0) return out;
 		out.value = value;
@@ -271,10 +267,18 @@ const Durations = (function () {
 		});
 	}
 
+	/* DAE copies the activity's span onto an effect that has none. The activity keeps its round for a placed area. */
+	function _dropInheritedSpan(effect) {
+		const type = effect.flags?.[GMM_MODULE_TITLE]?.[GMM_DURATION_FLAG]?.type;
+		if (!_rules(type).expiry || !Number.isFinite(effect._source.duration?.value)) return;
+		effect.updateSource({ "duration.value": null, "duration.units": indefinite().units });
+	}
+
 	/* The tray applies `effect.toObject()`, a clone of _source that the resolution above never touched.
 	 * This is the last point at which the scaler is still reachable. */
 	function _onPreCreateActiveEffect(effect, data, options) {
 		if (!isSupported() || !isEnabled()) return;
+		_dropInheritedSpan(effect);
 		const item = AutomationHelpers.resolveSourceItem(effect.origin);
 		if (!item) return;
 		_stampApplication(effect, item, options);

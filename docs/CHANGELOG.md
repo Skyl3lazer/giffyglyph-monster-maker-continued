@@ -7,6 +7,17 @@
 [![BlueSky](https://img.shields.io/badge/%40Skyl3lazer_on_BlueSky-grey?logo=bluesky&logoColor=%230285FF&labelColor=grey)](https://bsky.app/profile/skyl3lazer.bsky.social)
 [![Discord](https://img.shields.io/badge/contact-me-blue?logo=discord&logoColor=white)](https://discord.com/channels/@skyl3lazer)
 
+## 2.2.0.0
+
+- dnd5e 6.1.2 is now compatible
+
+## 2.1.1.1
+
+### Feature Price Estimation
+- Features will now attempt to give an estimated EP cost based on the rules from the pdf. 
+- This takes into account damage, status effects, timing restrictions, ongoing effects, etc.
+- It does not do any sort of text-parsing, so custom effects, forced movement, and a few other things aren't reflected in the estimate.
+
 ## 2.1.0.2
 
 ### DND5e 6.0 compatibility
